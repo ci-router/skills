@@ -1,0 +1,13 @@
+{
+  "name": "ci-router",
+  "description": "Run your GitHub Actions CI faster and cheaper with CI Router: audit workflows, estimate savings, migrate with a pilot and rollback, and diagnose slow or failed jobs.",
+  "version": "1.0.0",
+  "author": {
+    "name": "CI Router",
+    "url": "https://ci-router.com"
+  },
+  "homepage": "https://ci-router.com/docs/migrate",
+  "repository": "https://github.com/ci-router/skills",
+  "license": "MIT",
+  "keywords": ["ci", "github-actions", "cost", "performance", "runners"]
+}

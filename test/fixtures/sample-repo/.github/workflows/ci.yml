@@ -1,0 +1,85 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest # fast checks
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run lint
+
+  test:
+    name: Unit tests
+    runs-on: "ubuntu-24.04"
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm test
+
+  build:
+    runs-on: ubuntu-latest-8-cores
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm run build
+
+  build-arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: make
+
+  legacy:
+    runs-on:
+      - ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./legacy.sh
+
+  mac:
+    runs-on: macos-14
+    steps:
+      - run: xcodebuild -version
+
+  win:
+    runs-on: [windows-latest]
+    steps:
+      - run: dir
+
+  onprem:
+    runs-on: [self-hosted, linux]
+    steps:
+      - run: ./onprem.sh
+
+  huge:
+    runs-on: ubuntu-latest-64-cores
+    steps:
+      - run: ./huge.sh
+
+  matrix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm test
+
+  matrix-include:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x64
+          - runner: ubuntu-24.04-arm
+            target: arm
+    steps:
+      - run: echo hi
+
+  call:
+    uses: ./.github/workflows/reusable.yml
+
+  dynamic:
+    runs-on: ${{ fromJSON(vars.RUNNER) }}
+    steps:
+      - run: echo

@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+// A fake gh for tests: answers the few `gh api` calls the scripts make from a fixed private repository.
+const args = process.argv.slice(2);
+const path = (args[0] === 'api' ? args[1] : '') || '';
+const iso = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+const job = (labels, start, minutes) => ({ labels, started_at: iso(start), completed_at: iso(start - minutes + 0.01), conclusion: 'success' });
+const jobsOf = (id) => ({
+  jobs: [
+    job(['ubuntu-latest'], 600, 10), // 2 vCPU, 10 min
+    job(['ubuntu-latest-4-cores'], 600, 5), // 4 vCPU, 5 min
+    job(['ubuntu-latest-8-cores'], 600, 3), // 8 vCPU, 3 min
+    job(['macos-14'], 600, 7),
+    job(['ubuntu-24.04-arm'], 600, 4),
+    job(['self-hosted', 'linux'], 600, 2),
+  ],
+});
+if (args[0] === 'repo' && args[1] === 'view') process.stdout.write(JSON.stringify({ nameWithOwner: 'acme/web' }));
+else if (/^repos\/[^/]+\/[^/]+$/.test(path)) process.stdout.write(JSON.stringify({ private: !path.includes('open-source'), full_name: path.slice(6) }));
+else if (/\/actions\/runs\?/.test(path)) {
+  const page = Number(/[?&]page=(\d+)/.exec(path)[1]);
+  const runs = page === 1 ? Array.from({ length: 20 }, (_, i) => ({ id: 1000 + i, name: 'CI', event: 'pull_request', head_branch: `b${Math.floor(i / 2)}`, head_sha: `sha${i}`, created_at: iso(900 - i * 10), run_started_at: iso(900 - i * 10), updated_at: iso(880 - i * 10), conclusion: 'success', actor: { login: i % 5 === 0 ? 'renovate[bot]' : 'dev' } })) : [];
+  process.stdout.write(JSON.stringify({ total_count: 20, workflow_runs: runs }));
+} else if (/\/actions\/runs\/\d+\/jobs/.test(path)) process.stdout.write(JSON.stringify(jobsOf(path)));
+else if (/\/commits\//.test(path)) process.stdout.write(JSON.stringify({ files: [{ filename: 'docs/a.md' }] }));
+else {
+  process.stderr.write(`fake gh: unhandled ${args.join(' ')}\n`);
+  process.exit(1);
+}
