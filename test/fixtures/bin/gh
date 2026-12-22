@@ -14,7 +14,27 @@ const jobsOf = (id) => ({
     job(['self-hosted', 'linux'], 600, 2),
   ],
 });
-if (args[0] === 'repo' && args[1] === 'view') process.stdout.write(JSON.stringify({ nameWithOwner: 'acme/web' }));
+// FAKE_GH=busy: FAKE_RUNS pull request runs, one a minute, two a branch, served like GitHub: at most
+// 1,000 per query, total_count capped at 2,500, narrowed by `created`.
+const busy = process.env.FAKE_GH === 'busy';
+const base = Date.parse(process.env.FAKE_NOW || new Date().toISOString());
+const busyRuns = () => Array.from({ length: Number(process.env.FAKE_RUNS || 3000) }, (_, i) => {
+  const at = base - (i + 1) * 60_000;
+  return { id: 100000 + i, name: `deploy preview ${i}`, path: '.github/workflows/ci.yml', event: 'pull_request', head_branch: `b${Math.floor(i / 2)}`, head_sha: `sha${i}`, created_at: new Date(at).toISOString(), updated_at: new Date(at + 90_000).toISOString(), conclusion: process.env.FAKE_CANCELLED && i % 2 ? 'cancelled' : 'success', actor: { login: 'dev' } };
+});
+const hosted = { labels: ['ubuntu-latest'], runner_name: 'GitHub Actions 3', runner_group_name: 'GitHub Actions' };
+const routed = { labels: ['ci-router', '4cpu'], runner_name: 'ci-router-r-1', runner_group_name: 'Default' };
+const ran = (runner, extra = {}) => ({ name: 'j', ...runner, started_at: iso(100), completed_at: iso(96.01), conclusion: 'success', ...extra });
+const mixed = () => ({ jobs: [ran(routed), ran({ labels: ['ubuntu-latest'], runner_name: 'box-1', runner_group_name: 'Default' }), ran({ labels: ['ci-router'], runner_name: '', runner_group_name: '' }, { conclusion: 'skipped' }), ...(process.env.FAKE_HOSTED ? [ran(hosted)] : [])] });
+if (busy && /\/actions\/runs\?/.test(path)) {
+  const q = new URLSearchParams(path.split('?')[1]);
+  const created = q.get('created');
+  const [from, to] = created.startsWith('>=') ? [created.slice(2), '9999'] : created.split('..');
+  const all = busyRuns().filter((r) => Date.parse(r.created_at) >= Date.parse(from) && (to === '9999' || Date.parse(r.created_at) <= Date.parse(to)));
+  const page = Number(q.get('page'));
+  process.stdout.write(JSON.stringify({ total_count: Math.min(all.length, 2500), workflow_runs: page > 10 ? [] : all.slice((page - 1) * 100, page * 100) }));
+} else if (busy && /\/actions\/runs\/\d+\/jobs/.test(path)) process.stdout.write(JSON.stringify(mixed()));
+else if (args[0] === 'repo' && args[1] === 'view') process.stdout.write(JSON.stringify({ nameWithOwner: 'acme/web' }));
 else if (/^repos\/[^/]+\/[^/]+$/.test(path)) process.stdout.write(JSON.stringify({ private: !path.includes('open-source'), full_name: path.slice(6) }));
 else if (/\/actions\/runs\?/.test(path)) {
   const page = Number(/[?&]page=(\d+)/.exec(path)[1]);

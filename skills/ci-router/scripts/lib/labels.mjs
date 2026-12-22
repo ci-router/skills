@@ -50,3 +50,16 @@ export function classifyRunnerLabels(labels) {
     return [2, 4, 8].includes(ubuntu.cores) ? { kind: 'priced', vcpu: ubuntu.cores } : { kind: 'larger', vcpu: ubuntu.cores };
   return ubuntu.standard ? { kind: 'priced', vcpu: STANDARD_VCPU } : { kind: 'other' };
 }
+
+/** GitHub-hosted kinds, among those {@link classifyJob} returns. */
+export const HOSTED_KINDS = new Set(['priced', 'larger', 'macos', 'windows', 'arm']);
+
+/**
+ * Classify one job of the REST API by what ran it. Labels alone can lie: a self-hosted runner may
+ * carry `ubuntu-latest`. GitHub's own runners never sit in the `Default` runner group.
+ */
+export function classifyJob(job) {
+  const result = classifyRunnerLabels(job.labels ?? []);
+  if (HOSTED_KINDS.has(result.kind) && job.runner_group_name === 'Default' && !/^GitHub Actions/.test(job.runner_name ?? '')) return { kind: 'selfHosted' };
+  return result;
+}

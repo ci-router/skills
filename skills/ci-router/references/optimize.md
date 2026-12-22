@@ -336,7 +336,7 @@ To pass data between jobs of one run, a cache or an artifact with a short retent
 
 **Why.** A runner gets bigger after an out-of-memory error or a timeout, the cause is fixed later, and nobody lowers it again. Depot suggests benchmarking a smaller runner when average CPU is 10% or less.
 
-On CI Router, check the job's real use: `node $CIR/scripts/diagnose.mjs why RUN_ID` prints CPU average and peak, memory peak and a suggestion. The router also sizes jobs itself: it moves a job up after an out-of-memory kill or a full disk, and down when a trial shows a smaller size is not slower. A size tag turns that off for the job.
+On CI Router, export `CI_ROUTER_API_KEY` and run `node $CIR/scripts/optimize.mjs audit` for every job's size against its use. For one run, `node $CIR/scripts/diagnose.mjs why RUN_ID` prints CPU average and peak, memory peak and a suggestion. The router also sizes jobs itself: it moves a job up after an out-of-memory kill or a full disk, and down when a trial shows a smaller size is not slower. A size tag turns that off for the job.
 
 ```sh
 node $CIR/scripts/migrate.mjs retag --job ci.yml:build --size auto   # let the router size it

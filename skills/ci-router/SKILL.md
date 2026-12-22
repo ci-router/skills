@@ -37,7 +37,9 @@ node $CIR/scripts/optimize.mjs audit --history        # plus minutes and dollars
 node $CIR/scripts/optimize.mjs apply --only timeout,concurrency --timeout 20
 ```
 
-The audit checks: superseded pull request runs, the same commit run twice, docs-only changes that run everything, jobs with no timeout, full-history checkouts, missing dependency caches, `node_modules` caches, Docker builds with no layer cache, `chown -R` in Dockerfiles, large matrices on pull requests, long artifact retention, over-frequent crons, big runners and jobs still on GitHub-hosted runners. `--history` also sizes bot-started and failed runs.
+The audit checks: superseded pull request runs, the same commit run twice, docs-only changes that run everything, jobs with no timeout, full-history checkouts, missing dependency caches, `node_modules` caches, Docker builds with no layer cache, `chown -R` in Dockerfiles, large matrices on pull requests, long artifact retention, over-frequent crons, big runners and jobs still on GitHub-hosted runners. `--history` also sizes superseded, bot-started and failed runs. It says how much history it read: repeat that line, and do not present an extrapolation from a few hours as a month measured.
+
+With `CI_ROUTER_API_KEY` exported, `audit` also lists each CI Router job's vCPU, average CPU, average memory peak and cost over 30 days, and which to try one size down (needs `gh` or `--repo`). These are averages: try one job and compare time and failures. Without a key, a pinned size is only a question to ask the user.
 
 `apply` writes only two mechanical fixes: `timeout-minutes` on jobs without one (30 minutes unless `--timeout N`; pick N as 2 to 3 times the job's p95 from `diagnose.mjs slow`; it skips jobs that deploy or publish), and a concurrency group that cancels superseded pull request runs (only on pull request events, never on workflows that ship something). For every other finding, open [references/optimize.md](references/optimize.md): each rule has why it pays, the exact YAML, and when not to apply it. It also covers preflight checks, sccache and `setup-build-caching`, cache hygiene, test sharding, right-sizing and routing to CI Router. Commit the optimize fixes on their own, before any migration, so the migration diff stays small and the user can revert either.
 
@@ -52,7 +54,7 @@ node $CIR/scripts/estimate.mjs --org ORG            # the org's most recently ac
 node $CIR/scripts/estimate.mjs --minutes 20000 --vcpu 4   # no GitHub access needed
 ```
 
-It reads the repository's completed workflow runs and jobs with `gh`, rounds each job up to a started minute as GitHub bills it, and prices the minutes at GitHub's list rates and at CI Router's live public list prices. It uses the pricing page's formula: the cheaper of Starter and Pro. No key needed.
+It reads the repository's completed workflow runs and jobs with `gh`, rounds each job up to a started minute as GitHub bills it, and prices the minutes at GitHub's list rates and at CI Router's live public list prices. It uses the pricing page's formula: the cheaper of Starter and Pro. No key needed. A repository already on CI Router has nothing to switch: with a key exported, the script shows its actual spend and size against use instead.
 
 Report the monthly figures it prints. It leaves out macOS, Windows, arm64, self-hosted and larger-than-8-vCPU minutes and lists them. For a public repository it prints no saving, because GitHub-hosted minutes are free there. Details: [references/estimate.md](references/estimate.md).
 

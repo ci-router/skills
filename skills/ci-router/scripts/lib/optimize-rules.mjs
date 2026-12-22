@@ -45,13 +45,41 @@ export function readTriggers(lines) {
   return result;
 }
 
+/** [lockfile, value for the hint, a command that installs with that package manager] */
 const SETUP_CACHE = [
-  { re: /actions\/setup-node@/, name: 'setup-node', lock: [['package-lock.json', 'npm'], ['yarn.lock', 'yarn'], ['pnpm-lock.yaml', 'pnpm']] },
-  { re: /actions\/setup-python@/, name: 'setup-python', lock: [['requirements.txt', 'pip'], ['Pipfile.lock', 'pipenv'], ['poetry.lock', 'poetry']] },
-  { re: /actions\/setup-java@/, name: 'setup-java', lock: [['pom.xml', 'maven'], ['build.gradle', 'gradle'], ['build.gradle.kts', 'gradle']] },
-  { re: /actions\/setup-ruby@|ruby\/setup-ruby@/, name: 'setup-ruby', lock: [['Gemfile.lock', 'bundler-cache: true']] },
-  { re: /actions\/setup-dotnet@/, name: 'setup-dotnet', lock: [['packages.lock.json', 'cache: true']] },
+  { re: /actions\/setup-node@/, name: 'setup-node', lock: [
+    ['package-lock.json', 'cache: npm', /\bnpm\s+(ci|install|i)\b(?![^\n]*\s(-g|--global)\b)/],
+    ['yarn.lock', 'cache: yarn', /\byarn(\s+install\b|(\s+--[\w-]+)*[ \t]*($|[;&|]))/m],
+    ['pnpm-lock.yaml', 'cache: pnpm', /\bpnpm\s+(-{1,2}[\w-]+(=\S+)?\s+)*(install|i)\b/],
+  ] },
+  { re: /actions\/setup-python@/, name: 'setup-python', lock: [
+    ['requirements.txt', 'cache: pip', /\bpip3?\s+install\b/],
+    ['Pipfile.lock', 'cache: pipenv', /\bpipenv\s+(install|sync)\b/],
+    ['poetry.lock', 'cache: poetry', /\bpoetry\s+install\b/],
+  ] },
+  { re: /actions\/setup-java@/, name: 'setup-java', lock: [
+    ['pom.xml', 'cache: maven', /\bmvnw?\s/],
+    ['build.gradle', 'cache: gradle', /\bgradlew?\b/],
+    ['build.gradle.kts', 'cache: gradle', /\bgradlew?\b/],
+  ] },
+  { re: /actions\/setup-ruby@|ruby\/setup-ruby@/, name: 'setup-ruby', lock: [['Gemfile.lock', 'bundler-cache: true', /\bbundle\s+(install|exec)\b/]] },
+  { re: /actions\/setup-dotnet@/, name: 'setup-dotnet', lock: [['packages.lock.json', 'cache: true', /\bdotnet\s+(restore|build|test|publish)\b/]] },
 ];
+
+/** The shell text of a job's `run:` steps, without comment lines. */
+function runText(lines, job) {
+  const commands = [];
+  for (let i = job.start; i < job.end; i++) {
+    const m = /^(\s*(?:-\s+)?)run:\s*(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    if (!/^[|>]/.test(m[2])) {
+      commands.push(unquote(splitComment(m[2]).value.trim()));
+      continue;
+    }
+    while (i + 1 < job.end && (isBlank(lines[i + 1]) || indentOf(lines[i + 1]) > m[1].length)) commands.push(lines[++i].trim());
+  }
+  return commands.filter((c) => !c.startsWith('#')).join('\n');
+}
 
 /**
  * @param wf { file, lines, jobs }  a workflow from migrate's loader
@@ -92,7 +120,7 @@ export function auditWorkflow(wf, repo) {
       const big = labels.find((l) => l.family === 'ubuntu' && l.cores !== null && l.cores >= 8);
       const onCiRouter = labels.some((l) => l.family === 'ci-router');
       if (big) add('right-size', ro.line, `Job ${job.id} runs on a larger runner (${big.cores} cores). Check its CPU use before paying for that size.`, { job: job.id });
-      if (onCiRouter && ro.items.some((t) => /^\d+cpu$/i.test(t))) add('right-size', ro.line, `Job ${job.id} pins a size. A pin stops the router from sizing the job down.`, { job: job.id });
+      if (onCiRouter && ro.items.some((t) => /^\d+cpu$/i.test(t))) add('right-size', ro.line, `Job ${job.id} pins ${ro.items.find((t) => /^\d+cpu$/i.test(t))}. Does it need that size? A pin stops the router from sizing the job down.`, { job: job.id, pinned: true });
       if (labels.some((l) => l.family === 'ubuntu') && !onCiRouter && !deployReason(wf.lines, job)) add('route', ro.line, `Job ${job.id} runs on a GitHub-hosted runner.`, { job: job.id });
     }
     if (/fetch-depth:\s*0\b/.test(text) && !HISTORY_WORDS.test(text)) {
@@ -106,8 +134,8 @@ export function auditWorkflow(wf, repo) {
       while (end < job.end && indentOf(wf.lines[end]) > indentOf(wf.lines[m]) - 2 && !/^\s*-\s/.test(wf.lines[end])) end++;
       const block = wf.lines.slice(m, end).join('\n');
       if (/\bcache\b|bundler-cache/.test(block) || /actions\/cache@/.test(text)) continue;
-      const hit = spec.lock.find(([file]) => repo.has(file));
-      if (hit) add('cache', m, `Job ${job.id} uses ${spec.name} with no cache, and the repository has ${hit[0]}.`, { job: job.id, hint: hit[1] });
+      const hit = spec.lock.find(([file, , install]) => repo.has(file) && install.test(runText(wf.lines, job)));
+      if (hit) add('cache', m, `Job ${job.id} uses ${spec.name} with no cache, installs dependencies, and the repository has ${hit[0]}.`, { job: job.id, hint: hit[1] });
     }
     const nm = wf.lines.findIndex((l, i) => i >= job.start && i < job.end && /^\s*(-\s+)?path:\s*.*node_modules/.test(l));
     if (nm !== -1) add('cache-node-modules', nm, `Job ${job.id} caches node_modules: cache the package manager's download store instead.`, { job: job.id });
