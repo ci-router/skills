@@ -45,25 +45,25 @@ export function readTriggers(lines) {
   return result;
 }
 
+/** A command at the start of a line or after `&&`, `;` or `|`, so a quoted or echoed one does not count. */
+const command = (pattern) => new RegExp(`(?:^|[;&|])[ \\t]*(?:sudo[ \\t]+|corepack[ \\t]+)?${pattern}`, 'm');
+const NPM = command('npm[ \\t]+(ci|install|i)\\b(?![^\\n]*[ \\t](-g|--global)\\b)');
+const YARN = command('yarn([ \\t]+install\\b|([ \\t]+--[\\w-]+)*[ \\t]*($|[;&|]))');
+const PNPM = command('pnpm[ \\t]+(-{1,2}[\\w-]+(=\\S+)?[ \\t]+)*(install|i)\\b');
+const MAVEN = command('(\\./)?mvnw?[ \\t][^\\n]*\\b(compile|test|package|verify|install|deploy|dependency:[\\w-]+)\\b');
+const GRADLE = command('(\\./)?gradlew?[ \\t]+(?!(--version|-v|help)\\b)\\S');
+
 /** [lockfile, value for the hint, a command that installs with that package manager] */
 const SETUP_CACHE = [
-  { re: /actions\/setup-node@/, name: 'setup-node', lock: [
-    ['package-lock.json', 'cache: npm', /\bnpm\s+(ci|install|i)\b(?![^\n]*\s(-g|--global)\b)/],
-    ['yarn.lock', 'cache: yarn', /\byarn(\s+install\b|(\s+--[\w-]+)*[ \t]*($|[;&|]))/m],
-    ['pnpm-lock.yaml', 'cache: pnpm', /\bpnpm\s+(-{1,2}[\w-]+(=\S+)?\s+)*(install|i)\b/],
-  ] },
+  { re: /actions\/setup-node@/, name: 'setup-node', lock: [['package-lock.json', 'cache: npm', NPM], ['yarn.lock', 'cache: yarn', YARN], ['pnpm-lock.yaml', 'cache: pnpm', PNPM]] },
   { re: /actions\/setup-python@/, name: 'setup-python', lock: [
-    ['requirements.txt', 'cache: pip', /\bpip3?\s+install\b/],
-    ['Pipfile.lock', 'cache: pipenv', /\bpipenv\s+(install|sync)\b/],
-    ['poetry.lock', 'cache: poetry', /\bpoetry\s+install\b/],
+    ['requirements.txt', 'cache: pip', command('(python3?[ \\t]+-m[ \\t]+)?pip3?[ \\t]+install\\b')],
+    ['Pipfile.lock', 'cache: pipenv', command('pipenv[ \\t]+(install|sync)\\b')],
+    ['poetry.lock', 'cache: poetry', command('poetry[ \\t]+install\\b')],
   ] },
-  { re: /actions\/setup-java@/, name: 'setup-java', lock: [
-    ['pom.xml', 'cache: maven', /\bmvnw?\s/],
-    ['build.gradle', 'cache: gradle', /\bgradlew?\b/],
-    ['build.gradle.kts', 'cache: gradle', /\bgradlew?\b/],
-  ] },
-  { re: /actions\/setup-ruby@|ruby\/setup-ruby@/, name: 'setup-ruby', lock: [['Gemfile.lock', 'bundler-cache: true', /\bbundle\s+(install|exec)\b/]] },
-  { re: /actions\/setup-dotnet@/, name: 'setup-dotnet', lock: [['packages.lock.json', 'cache: true', /\bdotnet\s+(restore|build|test|publish)\b/]] },
+  { re: /actions\/setup-java@/, name: 'setup-java', lock: [['pom.xml', 'cache: maven', MAVEN], ['build.gradle', 'cache: gradle', GRADLE], ['build.gradle.kts', 'cache: gradle', GRADLE]] },
+  { re: /actions\/setup-ruby@|ruby\/setup-ruby@/, name: 'setup-ruby', lock: [['Gemfile.lock', 'bundler-cache: true', command('bundle[ \\t]+(install|exec)\\b')]] },
+  { re: /actions\/setup-dotnet@/, name: 'setup-dotnet', lock: [['packages.lock.json', 'cache: true', command('dotnet[ \\t]+(restore|build|test|publish)\\b')]] },
 ];
 
 /** The shell text of a job's `run:` steps, without comment lines. */
@@ -121,7 +121,7 @@ export function auditWorkflow(wf, repo) {
       const onCiRouter = labels.some((l) => l.family === 'ci-router');
       if (big) add('right-size', ro.line, `Job ${job.id} runs on a larger runner (${big.cores} cores). Check its CPU use before paying for that size.`, { job: job.id });
       if (onCiRouter && ro.items.some((t) => /^\d+cpu$/i.test(t))) add('right-size', ro.line, `Job ${job.id} pins ${ro.items.find((t) => /^\d+cpu$/i.test(t))}. Does it need that size? A pin stops the router from sizing the job down.`, { job: job.id, pinned: true });
-      if (labels.some((l) => l.family === 'ubuntu') && !onCiRouter && !deployReason(wf.lines, job)) add('route', ro.line, `Job ${job.id} runs on a GitHub-hosted runner.`, { job: job.id });
+      if (labels.some((l) => l.family === 'ubuntu') && !onCiRouter && !labels.some((l) => l.family === 'self-hosted') && !deployReason(wf.lines, job)) add('route', ro.line, `Job ${job.id} runs on a GitHub-hosted runner.`, { job: job.id });
     }
     if (/fetch-depth:\s*0\b/.test(text) && !HISTORY_WORDS.test(text)) {
       const idx = wf.lines.findIndex((l, i) => i >= job.start && i < job.end && /fetch-depth:\s*0\b/.test(l));

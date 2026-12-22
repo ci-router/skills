@@ -12,7 +12,7 @@ import { int, number, oneOf, parseArgs, run, UsageError } from './lib/args.mjs';
 import { ESTIMATOR_VCPUS, estimate, GITHUB_HOSTED_RATES, GITHUB_PRICING_URL, planPriceCents, routerRatesFromCatalog } from './lib/estimator.mjs';
 import { centsToDollars, num, out, safe, table } from './lib/format.mjs';
 import { collectRuns, currentRepo, gh, pool, windowText } from './lib/github.mjs';
-import { printUsage, readUsage } from './lib/usage.mjs';
+import { fetchWorkflows, printUsage, readUsage } from './lib/usage.mjs';
 
 const HELP = `Estimate monthly cost on CI Router against GitHub-hosted runners.
 
@@ -97,10 +97,12 @@ async function main() {
   const maxList = int('max-list', flags['max-list'], { min: 100, max: 50_000 }) ?? 10_000;
   const collected = manual ? [] : await pool(repos, 2, (repo) => collectRepo(repo, { days, maxRuns, maxList }));
   const usage = [];
-  if (process.env.CI_ROUTER_API_KEY) {
+  if (process.env.CI_ROUTER_API_KEY && collected.length) {
+    const workflows = fetchWorkflows();
+    workflows.catch(() => {});
     for (const c of collected) {
       try {
-        usage.push(await readUsage(c.repo));
+        usage.push(await readUsage(c.repo, workflows));
       } catch (error) {
         usage.push({ repo: c.repo, error: error.message });
       }

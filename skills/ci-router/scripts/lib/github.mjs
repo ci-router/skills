@@ -6,9 +6,9 @@ import { classifyJob } from './labels.mjs';
 
 const execFileAsync = promisify(execFile);
 
-export async function gh(args) {
+export async function gh(args, { cwd } = {}) {
   try {
-    const { stdout } = await execFileAsync('gh', args, { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
+    const { stdout } = await execFileAsync('gh', args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
     return JSON.parse(stdout);
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('the gh CLI is not installed. Install it from https://cli.github.com and run gh auth login');
@@ -40,8 +40,8 @@ export function jobMinutes(job) {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.max(1, Math.ceil(seconds / 60)) : 0;
 }
 
-export async function currentRepo() {
-  return (await gh(['repo', 'view', '--json', 'nameWithOwner'])).nameWithOwner;
+export async function currentRepo(cwd) {
+  return (await gh(['repo', 'view', '--json', 'nameWithOwner'], { cwd })).nameWithOwner;
 }
 
 /** GitHub answers at most 1,000 runs per query, so older runs are read by narrowing `created`. */
@@ -51,15 +51,16 @@ async function listRuns(repo, { days, maxList }) {
   const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19) + 'Z';
   const seen = new Map();
   let until = null;
-  while (seen.size < maxList) {
+  while (seen.size <= maxList) {
     const before = seen.size;
     const created = encodeURIComponent(until ? `${since}..${until}` : `>=${since}`);
     for (let page = 1; page <= PER_QUERY_PAGES; page++) {
       const body = await gh(['api', `repos/${repo}/actions/runs?per_page=100&page=${page}&status=completed&created=${created}`]);
       const batch = body.workflow_runs ?? [];
       for (const r of batch) seen.set(r.id, r);
+      // One run past the cap proves the list was cut; exactly the cap does not.
       if (batch.length < 100) return { runs: [...seen.values()].slice(0, maxList), complete: seen.size <= maxList };
-      if (seen.size >= maxList) break;
+      if (seen.size > maxList) break;
     }
     if (seen.size === before) break;
     until = [...seen.values()].reduce((oldest, r) => (r.created_at < oldest ? r.created_at : oldest), new Date().toISOString());
@@ -67,18 +68,21 @@ async function listRuns(repo, { days, maxList }) {
   return { runs: [...seen.values()].slice(0, maxList), complete: false };
 }
 
-/** `count` items spread evenly over `list`. */
+/**
+ * `count` items spread over `list`: one from each equal slice, at a varying place in it, so a list that
+ * alternates (push, then pull request) is not sampled on one side only. Deterministic.
+ */
 export function evenly(list, count) {
   const step = list.length > count ? list.length / count : 1;
   const picked = [];
-  for (let i = 0; i < list.length && picked.length < count; i += step) picked.push(list[Math.floor(i)]);
+  for (let i = 0; i < Math.min(count, list.length); i++) picked.push(list[step === 1 ? i : Math.floor((i + ((i * 0.618034) % 1)) * step)]);
   return picked;
 }
 
 async function loadJobs(repo, run) {
   if (run.jobs) return run;
   const jobs = [];
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1; page <= 20; page++) {
     const body = await gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100&page=${page}&filter=latest`]);
     jobs.push(...(body.jobs ?? []));
     if ((body.jobs ?? []).length < 100) break;
@@ -108,6 +112,7 @@ export async function collectRuns(repo, { days, maxRuns, maxList = 10_000 }) {
     actor: r.actor?.login ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    attempt: r.run_attempt ?? 1,
     conclusion: r.conclusion,
   }));
   const oldest = runs.reduce((min, r) => Math.min(min, Date.parse(r.createdAt)), Date.now());

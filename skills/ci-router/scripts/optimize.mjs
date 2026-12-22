@@ -58,7 +58,8 @@ const DOCS_ONLY = /^(docs?\/|\.github\/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE|COD
 async function historyEstimates(repo, { days, maxRuns, maxList }) {
   const collected = await collectRuns(repo, { days, maxRuns, maxList });
   const { runs, sample, coveredDays } = collected;
-  const monthly = (n) => Math.round((n * 30) / coveredDays);
+  const perThirtyDays = (n) => (n * 30) / coveredDays;
+  const monthly = (n) => Math.round(perThirtyDays(n));
   const minutesOf = (r) => r.jobs.reduce((s, j) => s + j.minutes, 0);
   const dollarsOf = (r) => r.jobs.reduce((s, j) => s + (j.kind === 'priced' ? (j.minutes * GITHUB_HOSTED_RATES[j.vcpu].microUsdPerMinute) / 1e6 : 0), 0);
   const perMonth = sample.length ? runs.length / sample.length : 0;
@@ -81,7 +82,7 @@ async function historyEstimates(repo, { days, maxRuns, maxList }) {
     if (missing > 0) known = [...known, ...(await fetchJobs(repo, evenly(list.filter((r) => !r.jobs), missing)))];
     const mean = (of) => (known.length ? known.reduce((s, r) => s + of(r), 0) / known.length : 0);
     const count = list.length * share;
-    result.items[id] = { runs: monthly(count), minutes: monthly(count * mean(minutesOf)), dollars: Math.round(monthly(count * mean(dollarsOf)) * 100) / 100, note };
+    result.items[id] = { runs: monthly(count), minutes: monthly(count * mean(minutesOf)), dollars: Math.round(perThirtyDays(count * mean(dollarsOf)) * 100) / 100, note };
   };
 
   const byBranch = new Map();
@@ -92,11 +93,12 @@ async function historyEstimates(repo, { days, maxRuns, maxList }) {
   const superseded = [];
   for (const list of byBranch.values()) {
     list.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    for (let i = 0; i + 1 < list.length; i++) if (Date.parse(list[i + 1].createdAt) < Date.parse(list[i].updatedAt)) superseded.push(list[i]);
+    for (let i = 0; i + 1 < list.length; i++) // A re-run moves updatedAt to long after the push, so it says nothing about overlap.
+      if (list[i].attempt === 1 && Date.parse(list[i + 1].createdAt) < Date.parse(list[i].updatedAt)) superseded.push(list[i]);
   }
   // A cancelled run already stopped early, so a concurrency group can only save on the runs that carried on.
   await item('superseded-cancelled', superseded.filter((r) => r.conclusion === 'cancelled'), 'superseded pull request runs that were already cancelled');
-  await item('concurrency', superseded.filter((r) => r.conclusion !== 'cancelled'), 'superseded pull request runs that carried on');
+  await item('concurrency', superseded.filter((r) => r.conclusion !== 'cancelled'), 'whole time of superseded pull request runs that carried on: the most a concurrency group can save');
 
   const bySha = new Map();
   for (const r of runs.filter((x) => x.event === 'push' || x.event === 'pull_request')) {
@@ -177,7 +179,7 @@ async function main() {
   ];
   let history = null;
   if (flags.history) {
-    const repo = flags.repo ?? (await currentRepo());
+    const repo = flags.repo ?? (await currentRepo(dir));
     history = await historyEstimates(repo, {
       days: int('days', flags.days, { min: 7, max: 90 }) ?? 30,
       maxRuns: int('max-runs', flags['max-runs'], { min: 20, max: 1000 }) ?? 300,
@@ -187,7 +189,7 @@ async function main() {
   let usage = null;
   if (process.env.CI_ROUTER_API_KEY) {
     try {
-      usage = await readUsage(flags.repo ?? (await currentRepo()));
+      usage = await readUsage(flags.repo ?? (await currentRepo(dir)));
     } catch (error) {
       usage = { error: error.message };
     }
@@ -216,7 +218,7 @@ async function main() {
   if (history) {
     const { concurrency: ranOn, 'superseded-cancelled': stopped } = history.items;
     if (ranOn.minutes || stopped.minutes)
-      out(`Pull request runs replaced by a newer push: ~${num(ranOn.minutes + stopped.minutes)} min/month, ${num(stopped.minutes)} in runs already cancelled and ${num(ranOn.minutes)} in runs that carried on (what a concurrency group can still save). See references/optimize.md#concurrency.`);
+      out(`Pull request runs replaced by a newer push: ~${num(ranOn.minutes + stopped.minutes)} min/month, ${num(stopped.minutes)} in runs already cancelled and ${num(ranOn.minutes)} in runs that carried on (a concurrency group saves at most that). See references/optimize.md#concurrency.`);
     const labels = { bots: ['Bot-started runs', 'bots'], failures: ['Failed runs', 'fail-fast'] };
     const extra = Object.keys(labels).filter((k) => history.items[k]?.minutes && !grouped.has(k));
     for (const k of extra) out(`${labels[k][0]}: ~${num(history.items[k].minutes)} min/month (${history.items[k].note}). See references/optimize.md#${labels[k][1]}.`);

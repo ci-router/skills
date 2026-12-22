@@ -41,6 +41,7 @@ export function describeLabel(label) {
  */
 export function classifyRunnerLabels(labels) {
   const described = labels.map(describeLabel);
+  if (labels.some((l) => String(l).toLowerCase() === 'ci-router-macos')) return { kind: 'ciRouter' };
   for (const [family, kind] of [['ci-router', 'ciRouter'], ['self-hosted', 'selfHosted'], ['macos', 'macos'], ['windows', 'windows']])
     if (described.some((d) => d.family === family)) return { kind };
   const ubuntu = described.find((d) => d.family === 'ubuntu');
@@ -55,11 +56,16 @@ export function classifyRunnerLabels(labels) {
 export const HOSTED_KINDS = new Set(['priced', 'larger', 'macos', 'windows', 'arm']);
 
 /**
- * Classify one job of the REST API by what ran it. Labels alone can lie: a self-hosted runner may
- * carry `ubuntu-latest`. GitHub's own runners never sit in the `Default` runner group.
+ * Classify one job of the REST API by what ran it. Labels alone can lie: a self-hosted runner may carry
+ * `ubuntu-latest`. GitHub runs standard labels only on runners named or grouped `GitHub Actions`; larger
+ * runners sit in other groups, so a label that names a size keeps its kind outside the `Default` group.
  */
 export function classifyJob(job) {
-  const result = classifyRunnerLabels(job.labels ?? []);
-  if (HOSTED_KINDS.has(result.kind) && job.runner_group_name === 'Default' && !/^GitHub Actions/.test(job.runner_name ?? '')) return { kind: 'selfHosted' };
-  return result;
+  const labels = job.labels ?? [];
+  const result = classifyRunnerLabels(labels);
+  const { runner_name: name, runner_group_name: group } = job;
+  if (!HOSTED_KINDS.has(result.kind) || (!name && !group)) return result;
+  if (group === 'GitHub Actions' || /^GitHub Actions/.test(name ?? '')) return result;
+  const sized = labels.some((l) => labelCores(String(l)) !== null || /-(x?large)$/i.test(String(l)));
+  return sized && group !== 'Default' ? result : { kind: 'selfHosted' };
 }
