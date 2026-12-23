@@ -98,7 +98,7 @@ async function historyEstimates(repo, { days, maxRuns, maxList }) {
   }
   // A cancelled run already stopped early, so a concurrency group can only save on the runs that carried on.
   await item('superseded-cancelled', superseded.filter((r) => r.conclusion === 'cancelled'), 'superseded pull request runs that were already cancelled');
-  await item('concurrency', superseded.filter((r) => r.conclusion !== 'cancelled'), 'whole time of superseded pull request runs that carried on: the most a concurrency group can save');
+  await item('concurrency', superseded.filter((r) => r.conclusion !== 'cancelled'), 'whole time of superseded pull request runs that carried on: the most a concurrency group can save; re-run ones are left out');
 
   const bySha = new Map();
   for (const r of runs.filter((x) => x.event === 'push' || x.event === 'pull_request')) {

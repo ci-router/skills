@@ -57,15 +57,15 @@ export const HOSTED_KINDS = new Set(['priced', 'larger', 'macos', 'windows', 'ar
 
 /**
  * Classify one job of the REST API by what ran it. Labels alone can lie: a self-hosted runner may carry
- * `ubuntu-latest`. GitHub runs standard labels only on runners named or grouped `GitHub Actions`; larger
- * runners sit in other groups, so a label that names a size keeps its kind outside the `Default` group.
+ * `ubuntu-latest`. A job counts as GitHub-hosted only when its runner or runner group says so. A sized
+ * label in a custom group may be a GitHub larger runner or your own, so it is `other`, not priced.
  */
 export function classifyJob(job) {
   const labels = job.labels ?? [];
   const result = classifyRunnerLabels(labels);
   const { runner_name: name, runner_group_name: group } = job;
   if (!HOSTED_KINDS.has(result.kind) || (!name && !group)) return result;
-  if (group === 'GitHub Actions' || /^GitHub Actions/.test(name ?? '')) return result;
+  if (group === 'GitHub Actions' || group === 'Default Larger Runners' || /^GitHub Actions/.test(name ?? '')) return result;
   const sized = labels.some((l) => labelCores(String(l)) !== null || /-(x?large)$/i.test(String(l)));
-  return sized && group !== 'Default' ? result : { kind: 'selfHosted' };
+  return { kind: sized && group !== 'Default' ? 'other' : 'selfHosted' };
 }

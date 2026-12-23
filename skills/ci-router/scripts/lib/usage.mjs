@@ -24,8 +24,9 @@ function verdict(job) {
   if (!job.vcpu || job.vcpu < 2 || job.runs < MIN_RUNS || job.cpuPct == null || job.cpuPct >= IDLE_CPU_PCT) return null;
   if (job.memPct == null) return `CPU idle, memory unknown: check one run before going below ${job.vcpu} vCPU`;
   if (job.memPct >= HALF_SIZE_MEM_PCT) return `CPU idle but memory would not fit half: keep ${job.vcpu} vCPU`;
-  // CPU and memory are averaged over every size the job ran on, `vcpu` is only the usual one.
-  return job.mixed ? `runs on mixed routes: check one run, then try ${job.vcpu / 2} vCPU` : `try ${job.vcpu / 2} vCPU`;
+  // CPU and memory are averaged over every route the job ran on, so mixed routes support no size.
+  if (job.mixed) return 'CPU idle on average, but routes are mixed: check single runs before resizing';
+  return `check a run, then try ${job.vcpu / 2} vCPU`;
 }
 
 /** The team's last 30 days; one answer covers every repository. */
@@ -63,7 +64,7 @@ export function printUsage(usage, { rows = 15 } = {}) {
   const shown = [...flagged, ...usage.jobs.filter((j) => !j.verdict)].slice(0, Math.max(rows, flagged.length));
   out(table(['Workflow', 'Job', 'Runs', 'vCPU', 'CPU avg', 'Memory peak', 'Cost', 'Size'], shown.map((j) => [safe(j.workflow), safe(j.job), num(j.runs), j.vcpu ?? '', pct(j.cpuPct), pct(j.memPct), dollars(j.costMicroUsd), j.verdict ?? ''])));
   if (usage.jobs.length > shown.length) out(`and ${usage.jobs.length - shown.length} cheaper jobs`);
-  out('vCPU is the usual size; CPU and memory peak are averages over all runs that reported them; one run can peak higher. Change one job, then compare its time and failures.\n');
+  out('vCPU is the usual size. CPU and memory peak are averages over the runs that reported them (the API does not say how many), and one run can peak higher. Check a run with diagnose.mjs why, change one job, then compare its time and failures.\n');
 }
 
 /** Put the measured use next to each "pins a size" finding whose job the API knows. */
@@ -76,6 +77,6 @@ export function annotatePins(findings, workflows, usage) {
     const workflowNames = [title === undefined ? null : unquote(splitComment(title).value), `.github/workflows/${wf.file}`];
     const jobName = job.name ?? job.id;
     const row = usage.jobs?.find((r) => workflowNames.includes(r.workflow) && r.job === jobName);
-    if (row?.runs) f.message = `Job ${job.id} pins a size. Over ${num(row.runs)} runs it used CPU ${pct(row.cpuPct)} average, memory peak ${pct(row.memPct)}${row.vcpu ? ` on ${row.vcpu} vCPU` : ''}.`;
+    if (row?.runs) f.message = `Job ${job.id} pins a size. Averaged over its ${num(row.runs)} runs: CPU ${pct(row.cpuPct)}, memory peak ${pct(row.memPct)}${row.vcpu ? ` (usual size ${row.vcpu} vCPU)` : ''}.`;
   }
 }

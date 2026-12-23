@@ -51,7 +51,8 @@ const NPM = command('npm[ \\t]+(ci|install|i)\\b(?![^\\n]*[ \\t](-g|--global)\\b
 const YARN = command('yarn([ \\t]+install\\b|([ \\t]+--[\\w-]+)*[ \\t]*($|[;&|]))');
 const PNPM = command('pnpm[ \\t]+(-{1,2}[\\w-]+(=\\S+)?[ \\t]+)*(install|i)\\b');
 const MAVEN = command('(\\./)?mvnw?[ \\t][^\\n]*\\b(compile|test|package|verify|install|deploy|dependency:[\\w-]+)\\b');
-const GRADLE = command('(\\./)?gradlew?[ \\t]+(?!(--version|-v|help)\\b)\\S');
+// A task name, not only options: `gradlew --help` resolves nothing.
+const GRADLE = command('(\\./)?gradlew?([ \\t]+-\\S+)*[ \\t]+(?!help\\b)[A-Za-z:]');
 
 /** [lockfile, value for the hint, a command that installs with that package manager] */
 const SETUP_CACHE = [
@@ -78,7 +79,8 @@ function runText(lines, job) {
     }
     while (i + 1 < job.end && (isBlank(lines[i + 1]) || indentOf(lines[i + 1]) > m[1].length)) commands.push(lines[++i].trim());
   }
-  return commands.filter((c) => !c.startsWith('#')).join('\n');
+  // Quoted text is data, so a `;` or a command name inside it starts nothing.
+  return commands.filter((c) => !c.startsWith('#')).join('\n').replace(/'[^'\n]*'|"(?:\\.|[^"\\\n])*"/g, '""');
 }
 
 /**
@@ -118,7 +120,7 @@ export function auditWorkflow(wf, repo) {
     if (ro?.items) {
       const labels = ro.items.map(describeLabel);
       const big = labels.find((l) => l.family === 'ubuntu' && l.cores !== null && l.cores >= 8);
-      const onCiRouter = labels.some((l) => l.family === 'ci-router');
+      const onCiRouter = labels.some((l) => l.family === 'ci-router') || ro.items.some((t) => /^ci-router-macos$/i.test(t));
       if (big) add('right-size', ro.line, `Job ${job.id} runs on a larger runner (${big.cores} cores). Check its CPU use before paying for that size.`, { job: job.id });
       if (onCiRouter && ro.items.some((t) => /^\d+cpu$/i.test(t))) add('right-size', ro.line, `Job ${job.id} pins ${ro.items.find((t) => /^\d+cpu$/i.test(t))}. Does it need that size? A pin stops the router from sizing the job down.`, { job: job.id, pinned: true });
       if (labels.some((l) => l.family === 'ubuntu') && !onCiRouter && !labels.some((l) => l.family === 'self-hosted') && !deployReason(wf.lines, job)) add('route', ro.line, `Job ${job.id} runs on a GitHub-hosted runner.`, { job: job.id });

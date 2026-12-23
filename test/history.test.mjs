@@ -101,6 +101,7 @@ test('a standard label on a runner GitHub does not own is self-hosted', async ()
   assert.equal(classifyJob({ labels: ['ubuntu-latest'], runner_name: 'arc-42', runner_group_name: 'Build Fleet' }).kind, 'selfHosted');
   assert.equal(classifyJob({ labels: ['ubuntu-latest'], runner_name: 'GitHub Actions 7', runner_group_name: 'GitHub Actions' }).kind, 'priced');
   assert.equal(classifyJob({ labels: ['ubuntu-latest-8-cores'], runner_name: 'x_1', runner_group_name: 'Default Larger Runners' }).kind, 'priced');
+  assert.equal(classifyJob({ labels: ['ubuntu-latest-8-cores'], runner_name: 'arc-42', runner_group_name: 'Build Fleet' }).kind, 'other');
 });
 
 test('a package-manager cache is suggested only when the job installs with it and the lockfile exists', async () => {
@@ -123,6 +124,7 @@ jobs:
   assert.equal((await cacheFindings('npm ci', ['pnpm-lock.yaml'])).length, 0);
   assert.equal((await cacheFindings("echo 'npm ci'", ['package-lock.json'])).length, 0);
   assert.equal((await cacheFindings('cd web && npm ci', ['package-lock.json'])).length, 1);
+  assert.equal((await cacheFindings("|\n          echo 'To install; npm ci'", ['package-lock.json'])).length, 0);
   assert.equal((await cacheFindings('pnpm install --frozen-lockfile', ['pnpm-lock.yaml']))[0].hint, 'cache: pnpm');
   assert.equal((await cacheFindings('|\n          corepack enable\n          yarn --immutable', ['yarn.lock']))[0].hint, 'cache: yarn');
 });
@@ -138,8 +140,8 @@ test('with a key the audit shows each job size against its CPU and memory use', 
   const r = await runScript('optimize.mjs', ['audit', '--dir', repoWith(PINNED), '--repo', 'acme/web'], { env: { CI_ROUTER_API_URL: api.url, CI_ROUTER_API_KEY: 'sk-cir_testkey1234' } });
   api.close();
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /Job browser pins a size\. Over 400 runs it used CPU 10% average, memory peak 22% on 4 vCPU/);
-  assert.match(r.stdout, /browser\s+400\s+4\s+10%\s+22%\s+\$9\.00\s+try 2 vCPU/);
+  assert.match(r.stdout, /Job browser pins a size\. Averaged over its 400 runs: CPU 10%, memory peak 22% \(usual size 4 vCPU\)/);
+  assert.match(r.stdout, /browser\s+400\s+4\s+10%\s+22%\s+\$9\.00\s+check a run, then try 2 vCPU/);
   assert.match(r.stdout, /mem\s+400\s+4\s+15%\s+70%.*keep 4 vCPU/);
   assert.doesNotMatch(r.stdout, /build\s+400.*try/);
   assert.doesNotMatch(r.stdout, /sk-cir_testkey1234/);
@@ -151,7 +153,7 @@ test('mixed routes are flagged, and macOS jobs get no Linux size advice', async 
   const api = await stubApi({ 'GET /v1/workflows': body });
   const r = await runScript('optimize.mjs', ['audit', '--dir', repoWith(PINNED), '--repo', 'acme/web'], { env: { CI_ROUTER_API_URL: api.url, CI_ROUTER_API_KEY: 'sk-cir_testkey1234' } });
   api.close();
-  assert.match(r.stdout, /mixed\s+100\s+4.*mixed routes: check one run, then try 2 vCPU/);
+  assert.match(r.stdout, /mixed\s+100\s+4.*routes are mixed/);
   assert.match(r.stdout, /mac\s+100\s+6\s/);
   assert.doesNotMatch(r.stdout, /mac\s+100.*try/);
 });
@@ -175,5 +177,5 @@ test('estimate on a repository already on CI Router says what it needs, and show
   assert.match(without.stdout, /set CI_ROUTER_API_KEY/);
   assert.equal(keyed.code, 0, keyed.stderr);
   assert.match(keyed.stdout, /\$12\.50 spent/);
-  assert.match(keyed.stdout, /try 2 vCPU/);
+  assert.match(keyed.stdout, /then try 2 vCPU/);
 });
