@@ -8,7 +8,8 @@ CI Router     = minutes x time factor x CI Router's list price per minute
 total         = the cheaper of Starter and Pro for that compute
 ```
 
-- **Minutes** come from the repository's completed workflow runs of the last 30 days (`--days` 1 to 90, scaled to 30). Each job is rounded up to a started minute, as GitHub bills it. Up to 300 runs are sampled evenly (`--max-runs`), and the totals are scaled to all runs in the window.
+- **Minutes** come from the repository's completed workflow runs of the last 30 days (`--days` 1 to 90, scaled to 30). Up to 10,000 runs are listed, newest first (`--max-list`); if that does not reach back the whole window, the figures are scaled from the time the list does cover, and the script says so. Jobs are read for up to 300 runs spread evenly over the list (`--max-runs`). Each job is rounded up to a started minute, as GitHub bills it; skipped jobs cost nothing.
+- **GitHub-hosted** means the job ran on GitHub's own runner. CI Router and self-hosted jobs are not priced.
 - **GitHub list rates** per minute, Linux x64: 2 vCPU $0.006, 4 vCPU $0.012, 8 vCPU $0.022. Source: https://docs.github.com/en/billing/reference/actions-runner-pricing.
 - **CI Router prices** are the cheapest live list price per size among the providers that are up, from `GET /v1/public/providers`. Jobs are charged at the provider's list price with no markup.
 - **Plans**: Starter is $25 a month ($20 of compute plus a $5 fee). Pro is $120 a month ($100 of compute plus a $20 fee). Compute beyond what the plan includes is bought at the plan's fee rate. The estimate picks the cheaper plan.

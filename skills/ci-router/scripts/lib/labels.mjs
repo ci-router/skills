@@ -41,6 +41,7 @@ export function describeLabel(label) {
  */
 export function classifyRunnerLabels(labels) {
   const described = labels.map(describeLabel);
+  if (labels.some((l) => String(l).toLowerCase() === 'ci-router-macos')) return { kind: 'ciRouter' };
   for (const [family, kind] of [['ci-router', 'ciRouter'], ['self-hosted', 'selfHosted'], ['macos', 'macos'], ['windows', 'windows']])
     if (described.some((d) => d.family === family)) return { kind };
   const ubuntu = described.find((d) => d.family === 'ubuntu');
@@ -49,4 +50,22 @@ export function classifyRunnerLabels(labels) {
   if (ubuntu.cores !== null)
     return [2, 4, 8].includes(ubuntu.cores) ? { kind: 'priced', vcpu: ubuntu.cores } : { kind: 'larger', vcpu: ubuntu.cores };
   return ubuntu.standard ? { kind: 'priced', vcpu: STANDARD_VCPU } : { kind: 'other' };
+}
+
+/** GitHub-hosted kinds, among those {@link classifyJob} returns. */
+export const HOSTED_KINDS = new Set(['priced', 'larger', 'macos', 'windows', 'arm']);
+
+/**
+ * Classify one job of the REST API by what ran it. Labels alone can lie: a self-hosted runner may carry
+ * `ubuntu-latest`. A job counts as GitHub-hosted only when its runner or runner group says so. A sized
+ * label in a custom group may be a GitHub larger runner or your own, so it is `other`, not priced.
+ */
+export function classifyJob(job) {
+  const labels = job.labels ?? [];
+  const result = classifyRunnerLabels(labels);
+  const { runner_name: name, runner_group_name: group } = job;
+  if (!HOSTED_KINDS.has(result.kind) || (!name && !group)) return result;
+  if (group === 'GitHub Actions' || group === 'Default Larger Runners' || /^GitHub Actions/.test(name ?? '')) return result;
+  const sized = labels.some((l) => labelCores(String(l)) !== null || /-(x?large)$/i.test(String(l)));
+  return { kind: sized && group !== 'Default' ? 'other' : 'selfHosted' };
 }

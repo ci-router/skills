@@ -8,9 +8,9 @@ Conventions: every diagnostics answer has `"version": 1`, fields are only added,
 
 | Command | Endpoints |
 |---|---|
-| `estimate.mjs` | `GET /v1/public/providers` (no key) |
+| `estimate.mjs` | `GET /v1/public/providers` (no key); with a key, `GET /v1/workflows` |
 | `migrate.mjs` | none. It edits workflow files |
-| `optimize.mjs` | none. With `--history` it reads GitHub through `gh` |
+| `optimize.mjs` | with a key, `GET /v1/workflows`. With `--history` it reads GitHub through `gh` |
 | `diagnose.mjs status` | `GET /v1/me`, `GET /v1/billing`, `GET /v1/installations`, `GET /v1/notices`, `GET /v1/jobs` |
 | `diagnose.mjs why` | `GET /v1/diagnostics/why`, `/v1/diagnostics/time`, `/v1/diagnostics/placement`, `/v1/diagnostics/profile`, `GET /v1/jobs/receipt` |
 | `diagnose.mjs slow` | `GET /v1/diagnostics/top` (`by=workflow&metric=p95`), `GET /v1/diagnostics/time/repo` |
@@ -25,6 +25,7 @@ Conventions: every diagnostics answer has `"version": 1`, fields are only added,
 ## Parameters
 
 - `GET /v1/public/providers`: providers with `status`, and `sizes[]` with `vcpu`, `arch`, `memoryMb`, `listPriceMicroUsdPerMinute`.
+- `GET /v1/workflows`: the last 30 days by repository, workflow and job: `runs`, `avgCpuPct`, `avgMemPct` (mean of each run's peak), `costMicroUsd`, `route.sizeClass` (xsmall 1, small 2, medium 4, large 8, xlarge 16 vCPU).
 - `GET /v1/diagnostics/why|time|placement`: `githubRunId` (required, numeric), `githubJobId` (optional).
 - `GET /v1/diagnostics/profile`: `runId` (a router run id, `run_...`, from the receipt's `jobs[].runs[].routerRunId`).
 - `GET /v1/diagnostics/top`: `by` workflow | job | label | repo; `metric` minutes | cost | runs | p95 | queue_wait; `window` 7d | 30d; `limit`, `cursor`. Rows have `rank`, `repo`, `workflow`, `job`, `labels`, `value`, `runs`, `trend`. `unit` says what `value` is.
